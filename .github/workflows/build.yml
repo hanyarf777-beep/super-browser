@@ -1,0 +1,43 @@
+name: Build SUPER BROWSER
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack source zip (bootstrap layout)
+        run: |
+          if [ ! -f settings.gradle.kts ] && [ -f super-browser-source.zip ]; then
+            unzip -o super-browser-source.zip
+          fi
+          ls -la
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Unit tests (all modules)
+        run: ./gradlew testDebugUnitTest test --console=plain
+        env:
+          LC_ALL: C.UTF-8
+      - name: Compile instrumented tests
+        run: ./gradlew :data:assembleDebugAndroidTest --console=plain
+      - name: Lint
+        run: ./gradlew :app:lintDebug --console=plain
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --console=plain
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: super-browser-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: super-browser-test-reports
+          path: '**/build/reports/tests/'
