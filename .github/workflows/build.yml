@@ -20,6 +20,29 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: String parity check (en/ar)
+        run: |
+          python3 - <<'PY'
+          import glob, re, sys
+          bad = []
+          for en in glob.glob('**/src/main/res/values/strings.xml', recursive=True):
+              ar = en.replace('values/strings.xml', 'values-ar/strings.xml')
+              try:
+                  en_keys = set(re.findall(r'name="([^"]+)"', open(en, encoding='utf-8').read()))
+                  ar_keys = set(re.findall(r'name="([^"]+)"', open(ar, encoding='utf-8').read()))
+              except FileNotFoundError:
+                  bad.append('missing ' + ar); continue
+              if en_keys != ar_keys:
+                  bad.append('%s en-only=%s ar-only=%s' % (en, en_keys-ar_keys, ar_keys-en_keys))
+          print('\n'.join(bad) if bad else 'string parity OK')
+          sys.exit(1 if bad else 0)
+          PY
+      - name: Ad ID scan (Google test IDs only, no real IDs)
+        run: |
+          if grep -RInP 'ca-app-pub-(?!3940256099942544)' --include='*.kt' --include='*.kts' --include='*.xml' . 2>/dev/null; then
+            echo 'real ad ID found - FAILED'; exit 1
+          fi
+          echo 'ad ID scan OK (test IDs only)'
       - name: Unit tests (all modules)
         run: ./gradlew testDebugUnitTest test --console=plain
         env:
@@ -30,6 +53,26 @@ jobs:
         run: ./gradlew :app:lintDebug --console=plain
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --console=plain
+      - name: Release lint (vital)
+        run: ./gradlew :app:lintVitalRelease --console=plain
+      - name: Build release APKs (unsigned, R8 + ABI splits)
+        run: ./gradlew :app:assembleRelease --console=plain
+      - name: Release artifact sizes
+        run: |
+          ls -lh app/build/outputs/apk/release/
+          du -h app/build/outputs/apk/release/*.apk
+      - name: Upload release APKs (unsigned)
+        uses: actions/upload-artifact@v4
+        with:
+          name: super-browser-release-apks
+          path: app/build/outputs/apk/release/*.apk
+      - name: Upload R8 mapping
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: super-browser-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: ignore
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -41,3 +84,9 @@ jobs:
         with:
           name: super-browser-test-reports
           path: '**/build/reports/tests/'
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: super-browser-lint-report
+          path: app/build/reports/lint-results-debug.html
